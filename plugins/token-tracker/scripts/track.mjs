@@ -115,11 +115,19 @@ export function profiles(home = HOME, envDir = process.env.CLAUDE_CONFIG_DIR) {
 }
 
 // A profile keeps its login in <profile>/.claude.json; the default ~/.claude profile uses ~/.claude.json.
-export function accountOf(dir, home = HOME) {
+// No oauthAccount: "api-key" when the file holds an API key login, else "unknown" (see --status for why).
+export function accountInfo(dir, home = HOME) {
   const own = path.join(dir, '.claude.json');
-  const a = readJson(fs.existsSync(own) ? own : path.join(home, '.claude.json'), {}).oauthAccount;
-  return a?.emailAddress || 'api-key';
+  const file = fs.existsSync(own) ? own : path.join(home, '.claude.json');
+  const j = readJson(file, null);
+  const email = j?.oauthAccount?.emailAddress;
+  const account = email || (j?.primaryApiKey ? 'api-key' : 'unknown');
+  const why = email ? 'oauthAccount.emailAddress' : !j ? 'file missing or unreadable'
+    : j.primaryApiKey ? 'no oauthAccount, primaryApiKey present (API key login)' : 'no oauthAccount and no primaryApiKey';
+  return { profile: dir, file, account, why };
 }
+export const accountOf = (dir, home = HOME) => accountInfo(dir, home).account;
+const UNKNOWN = new Set(['api-key', 'unknown']); // re-detected on every run, so a fixed login re-credits the file
 
 async function post(url, token, row) {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
@@ -149,10 +157,10 @@ async function run(mode) {
       try { st = fs.statSync(p); } catch { continue; }
       if (st.mtimeMs < cutoff) continue;
       const old = state.files[p];
-      if (old && old.mtime === st.mtimeMs && old.size === st.size) { files[p] = old; continue; }
-      // shortcut: account is fixed when a file is first seen; a /login switch mid-session credits the old account.
-      files[p] = { mtime: st.mtimeMs, size: st.size, account: old?.account || accountOf(profile),
-        msgs: parseTranscript(fs.readFileSync(p, 'utf8'), tz) };
+      // shortcut: a known account is fixed when a file is first seen; a /login switch mid-session credits the old account.
+      const account = old && !UNKNOWN.has(old.account) ? old.account : accountOf(profile);
+      if (old && old.mtime === st.mtimeMs && old.size === st.size) { files[p] = { ...old, account }; continue; }
+      files[p] = { mtime: st.mtimeMs, size: st.size, account, msgs: parseTranscript(fs.readFileSync(p, 'utf8'), tz) };
     }
   }
   state.files = files; // drops transcripts that left the window
@@ -168,7 +176,8 @@ async function run(mode) {
 
   if (mode === '--status') {
     const today = rows.filter(r => r.date === localDate(Date.now(), tz));
-    console.log(JSON.stringify({ config: { ...cfg, webhook_url: cfg.webhook_url ? '(set)' : '(missing)', token: cfg.token ? '(set)' : '(missing)' }, today }, null, 2));
+    console.log(JSON.stringify({ config: { ...cfg, webhook_url: cfg.webhook_url ? '(set)' : '(missing)', token: cfg.token ? '(set)' : '(missing)' },
+      profiles: profiles().map(d => accountInfo(d)), today }, null, 2));
   }
 
   if (cfg.webhook_url) {

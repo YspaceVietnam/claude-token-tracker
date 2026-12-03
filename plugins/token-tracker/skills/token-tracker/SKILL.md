@@ -29,7 +29,13 @@ Requires `node` 20+ on PATH.
 If the user has several Claude Code profiles (`CLAUDE_CONFIG_DIR`), the plugin must be installed in each one so each one triggers syncs. Setup only needs to run once per machine.
 
 ## status
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --status`. It prints today's rows and the webhook result. Summarise tokens and cost per model for the user.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --status`. It prints today's rows and the webhook result. Summarise tokens and cost per model and per account for the user.
+
+`profiles` lists every Claude Code profile found, the login file read, the `account` detected and `why`. Explain it to the user:
+- `api-key`: that profile logs in with an API key, so there is no email. This is expected for Console, Bedrock or Vertex logins.
+- `unknown`: no login was found. Show the user the `file` and `why`, ask how they log in to that profile, and do not guess.
+
+The hook re-checks `api-key` and `unknown` on every run. Once the login is fixed, that profile's usage moves to the real email automatically. Rows already sent under `api-key` or `unknown` stay in the Base until the admin deletes them.
 
 ## resend
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --resend` to push every row for today and yesterday again.

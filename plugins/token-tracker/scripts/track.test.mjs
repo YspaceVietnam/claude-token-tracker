@@ -69,5 +69,9 @@ test('profiles: default, CLAUDE_CONFIG_DIR and ~/.claude-* with projects; accoun
   assert.deepEqual(found, ['.claude', '.claude-Y', 'elsewhere']);
   assert.equal(accountOf(path.join(home, '.claude-Y'), home), 'y@x.com');
   assert.equal(accountOf(path.join(home, '.claude'), home), 'default@x.com');
+  fs.writeFileSync(path.join(home, '.claude-Y', '.claude.json'), JSON.stringify({ primaryApiKey: 'sk-x' }));
+  assert.equal(accountOf(path.join(home, '.claude-Y'), home), 'api-key');
+  fs.writeFileSync(path.join(home, '.claude-Y', '.claude.json'), JSON.stringify({ theme: 'dark' }));
+  assert.equal(accountOf(path.join(home, '.claude-Y'), home), 'unknown');
   fs.rmSync(home, { recursive: true });
 });

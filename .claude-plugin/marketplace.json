@@ -1,0 +1,12 @@
+{
+  "name": "yspace-tools",
+  "owner": { "name": "Yspace Vietnam" },
+  "description": "Claude Code plugins from Yspace Vietnam",
+  "plugins": [
+    {
+      "name": "token-tracker",
+      "source": "./plugins/token-tracker",
+      "description": "Track Claude Code token usage per user, account, day and hour, and push it to the team's tracker"
+    }
+  ]
+}

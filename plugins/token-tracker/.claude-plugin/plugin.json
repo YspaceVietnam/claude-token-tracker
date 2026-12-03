@@ -1,0 +1,7 @@
+{
+  "name": "token-tracker",
+  "description": "Track Claude Code token usage per user, account, day and hour, and push it to the team's tracker",
+  "author": { "name": "Yspace Vietnam" },
+  "repository": "https://github.com/YspaceVietnam/claude-token-tracker",
+  "keywords": ["usage", "tokens", "cost", "hooks"]
+}

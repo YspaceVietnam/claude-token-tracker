@@ -1,0 +1,41 @@
+---
+name: token-tracker
+description: Set up and check Claude Code token tracking for this machine. Use for "/token-tracker:token-tracker setup|status|resend", "set up token tracking", "how many tokens did I use today", "resend my token usage".
+---
+
+# token-tracker
+
+After each Claude reply, the plugin's `Stop` hook runs. It reads the local transcripts of every Claude Code profile on this machine (`~/.claude` and `~/.claude-*`), dedupes by `message.id`, and writes `~/.claude/token-tracker/usage/<YYYY-MM-DD>.json`. It then POSTs each changed row to the team webhook with `Authorization: Bearer <token>`.
+
+Each row is one user, account, day and model. It holds the day's cumulative totals plus `h00`…`h23` hourly cells, so a resend overwrites the row instead of double counting. The hook always exits 0 and never blocks Claude. Until setup has run, it only logs "no config.json".
+
+Requires `node` 20+ on PATH.
+
+## setup
+1. Ask the user for the three values the admin sent them. Never invent or generate any of them yourself:
+   - **USER_ID**, exactly as the admin wrote it (case-sensitive).
+   - **TOKEN**: 32 characters.
+   - **Webhook URL** (https).
+
+   Timezone is optional and defaults to the machine's. The team's server checks dates and hours in UTC+7, so pass `--timezone Asia/Ho_Chi_Minh` if the machine uses another zone.
+2. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" --user-id <USER_ID> --token <TOKEN> --webhook <URL> [--timezone Asia/Ho_Chi_Minh]`.
+   This writes `~/.claude/token-tracker/config.json`, which every profile on the machine shares, then runs a first sync.
+3. Show the user the result:
+   - `webhook: sent N/N changed rows` means it works.
+   - Otherwise show the last lines of `~/.claude/token-tracker/track.log`.
+   - `401` means the USER_ID / TOKEN pair is wrong or disabled: ask the admin.
+   - `400` means the payload was rejected; the line includes the reason.
+
+If the user has several Claude Code profiles (`CLAUDE_CONFIG_DIR`), the plugin must be installed in each one so each one triggers syncs. Setup only needs to run once per machine.
+
+## status
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --status`. It prints today's rows and the webhook result. Summarise tokens and cost per model for the user.
+
+## resend
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --resend` to push every row for today and yesterday again.
+
+## Notes
+- The account is the email in the profile's `.claude.json` (`oauthAccount.emailAddress`), or `api-key`.
+- Prices are in `${CLAUDE_PLUGIN_ROOT}/pricing.json` (USD per 1M tokens, API list price). A model missing from it gets `cost_usd: null`.
+- `config.json` holds the personal token. Never print, commit or paste it. `--status` hides it.
+- To stop tracking, uninstall the plugin with `/plugin`. Local data stays in `~/.claude/token-tracker/`.

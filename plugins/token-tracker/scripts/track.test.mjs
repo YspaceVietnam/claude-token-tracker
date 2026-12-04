@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTranscript, aggregate, priceFor } from './track.mjs';
+import { parseTranscript, parseFile, aggregate, priceFor } from './track.mjs';
 
 const line = (id, ts, model, usage, sessionId = 's1') =>
   JSON.stringify({ type: 'assistant', timestamp: ts, sessionId, message: { id, model, usage } });
@@ -57,6 +57,24 @@ test('unknown model gives null cost; synthetic and dedupe across files', () => {
   assert.equal(rows[0].output_tokens, 100);
 });
 
+test('parseFile: tiny chunks match whole-text parse, partial last line waits, resume from offset', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-'));
+  const p = path.join(dir, 't.jsonl');
+  const filler = JSON.stringify({ type: 'user', message: { content: 'tiếng Việt 中文 ✓'.repeat(20) } });
+  const full = [line('a', '2026-12-01T03:00:00Z', 'claude-opus-5-5', u), filler, line('b', '2026-12-01T04:00:00Z', 'claude-opus-5-5', u)].join('\n') + '\n';
+  const partial = line('c', '2026-12-01T05:00:00Z', 'claude-opus-5-5', u);
+  fs.writeFileSync(p, full + partial.slice(0, 40)); // c is still being written
+  const first = parseFile(p, TZ, 0, {}, 7); // 7-byte chunks split lines and multibyte chars
+  assert.deepEqual(first.msgs, parseTranscript(full, TZ));
+  assert.equal(first.offset, Buffer.byteLength(full));
+  fs.appendFileSync(p, partial.slice(40) + '\n');
+  const next = parseFile(p, TZ, first.offset, { ...first.msgs }, 7);
+  assert.deepEqual(Object.keys(next.msgs).sort(), ['a', 'b', 'c']);
+  assert.equal(next.offset, fs.statSync(p).size);
+  fs.rmSync(dir, { recursive: true });
+});
+
 test('profiles: default, CLAUDE_CONFIG_DIR and ~/.claude-* with projects; account per profile', async () => {
   const { profiles, accountOf } = await import('./track.mjs');
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
@@ -73,5 +91,10 @@ test('profiles: default, CLAUDE_CONFIG_DIR and ~/.claude-* with projects; accoun
   assert.equal(accountOf(path.join(home, '.claude-Y'), home), 'api-key');
   fs.writeFileSync(path.join(home, '.claude-Y', '.claude.json'), JSON.stringify({ theme: 'dark' }));
   assert.equal(accountOf(path.join(home, '.claude-Y'), home), 'unknown');
+  // macOS: ~/.claude/.claude.json exists without a login; the default profile still reads ~/.claude.json
+  fs.writeFileSync(path.join(home, '.claude', '.claude.json'), JSON.stringify({ theme: 'dark' }));
+  assert.equal(accountOf(path.join(home, '.claude'), home), 'default@x.com');
+  // a CLAUDE_CONFIG_DIR profile never borrows the default login
+  assert.equal(accountOf(path.join(home, 'elsewhere'), home), 'unknown');
   fs.rmSync(home, { recursive: true });
 });

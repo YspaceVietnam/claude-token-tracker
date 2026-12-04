@@ -24,8 +24,7 @@ const STATE_VERSION = 2; // bump when the cached msgs tuple changes, forces a re
 
 // One transcript -> { [messageId]: [date, model, sessionId, input, output, cw5m, cw1h, cacheRead, hour] }
 // The same message.id is repeated on several lines with identical usage, so the map dedupes it.
-export function parseTranscript(text, tz) {
-  const msgs = {};
+export function parseTranscript(text, tz, msgs = {}) {
   for (const line of text.split('\n')) {
     if (!line.includes('"usage"')) continue;
     let o;
@@ -40,6 +39,25 @@ export function parseTranscript(text, tz) {
       u.input_tokens || 0, u.output_tokens || 0, cw - cw1h, cw1h, u.cache_read_input_tokens || 0, localHour(o.timestamp, tz)];
   }
   return msgs;
+}
+
+// Reads a transcript from byte `start` in chunks (a file can exceed Node's ~512 MB string limit).
+// Only complete lines are parsed; `offset` is where the next run resumes. '\n' never occurs inside a UTF-8 sequence.
+export function parseFile(p, tz, start = 0, msgs = {}, chunk = 8 << 20) {
+  const fd = fs.openSync(p, 'r');
+  try {
+    const buf = Buffer.alloc(chunk);
+    let pos = start, rest = Buffer.alloc(0), n;
+    while ((n = fs.readSync(fd, buf, 0, chunk, pos)) > 0) {
+      pos += n;
+      const data = rest.length ? Buffer.concat([rest, buf.subarray(0, n)]) : buf.subarray(0, n);
+      const end = data.lastIndexOf(10);
+      if (end < 0) { rest = Buffer.from(data); continue; }
+      parseTranscript(data.toString('utf8', 0, end), tz, msgs);
+      rest = Buffer.from(data.subarray(end + 1));
+    }
+    return { msgs, offset: pos - rest.length };
+  } finally { fs.closeSync(fd); }
 }
 
 export function priceFor(model, pricing) {
@@ -114,12 +132,15 @@ export function profiles(home = HOME, envDir = process.env.CLAUDE_CONFIG_DIR) {
   return [...dirs].filter(d => fs.existsSync(path.join(d, 'projects')));
 }
 
-// A profile keeps its login in <profile>/.claude.json; the default ~/.claude profile uses ~/.claude.json.
+// A CLAUDE_CONFIG_DIR profile keeps its login in <profile>/.claude.json; the default ~/.claude profile uses
+// ~/.claude.json, and may also have a ~/.claude/.claude.json without any login (seen on macOS).
 // No oauthAccount: "api-key" when the file holds an API key login, else "unknown" (see --status for why).
 export function accountInfo(dir, home = HOME) {
   const own = path.join(dir, '.claude.json');
-  const file = fs.existsSync(own) ? own : path.join(home, '.claude.json');
-  const j = readJson(file, null);
+  const files = path.resolve(dir) === path.join(home, '.claude') ? [path.join(home, '.claude.json'), own] : [own];
+  const read = files.map(file => ({ file, j: readJson(file, null) }));
+  const { file, j } = read.find(r => r.j?.oauthAccount?.emailAddress) || read.find(r => r.j?.primaryApiKey)
+    || read.find(r => r.j) || read[0];
   const email = j?.oauthAccount?.emailAddress;
   const account = email || (j?.primaryApiKey ? 'api-key' : 'unknown');
   const why = email ? 'oauthAccount.emailAddress' : !j ? 'file missing or unreadable'
@@ -147,7 +168,8 @@ async function run(mode) {
 
   const cutoff = Date.now() - WINDOW_MS;
   const files = {};
-  // shortcut: a changed transcript is re-parsed whole; switch to byte-offset reads if hooks get slow on huge sessions.
+  const problems = []; // shown by --status, so a silent hook failure is visible
+  const warn = msg => { problems.push(msg); log(msg); };
   for (const profile of profiles()) {
     const projects = path.join(profile, 'projects');
     for (const rel of fs.readdirSync(projects, { recursive: true })) {
@@ -160,7 +182,16 @@ async function run(mode) {
       // shortcut: a known account is fixed when a file is first seen; a /login switch mid-session credits the old account.
       const account = old && !UNKNOWN.has(old.account) ? old.account : accountOf(profile);
       if (old && old.mtime === st.mtimeMs && old.size === st.size) { files[p] = { ...old, account }; continue; }
-      files[p] = { mtime: st.mtimeMs, size: st.size, account, msgs: parseTranscript(fs.readFileSync(p, 'utf8'), tz) };
+      // shortcut: transcripts are append-only, so a grown file is read from the last offset; a rewritten file that
+      // grew past the old offset would be mis-parsed. Re-parse whole if Claude Code ever rewrites transcripts in place.
+      const resume = old?.offset != null && st.size >= old.offset;
+      try {
+        const { msgs, offset } = parseFile(p, tz, resume ? old.offset : 0, resume ? { ...old.msgs } : {});
+        files[p] = { mtime: st.mtimeMs, size: st.size, offset, account, msgs };
+      } catch (e) {
+        warn(`skipped ${p} (${st.size} bytes): ${e.message}`);
+        if (old) files[p] = { ...old, account }; // keep what was already counted
+      }
     }
   }
   state.files = files; // drops transcripts that left the window
@@ -186,12 +217,13 @@ async function run(mode) {
     const results = await Promise.allSettled(pending.map(r => post(cfg.webhook_url, cfg.token || '', { ...r, updated_at: now })));
     results.forEach((res, i) => {
       if (res.status === 'fulfilled') state.sent[pending[i].key] = sig(pending[i]);
-      else log(`POST ${pending[i].key} failed: ${res.reason?.message || res.reason}`);
+      else warn(`POST ${pending[i].key} failed: ${res.reason?.message || res.reason}`);
     });
     for (const k of Object.keys(state.sent)) if (!keepDates.has(k.split('|')[2])) delete state.sent[k];
     if (mode === '--status') console.log(`webhook: sent ${results.filter(r => r.status === 'fulfilled').length}/${pending.length} changed rows`);
   }
   writeJson(statePath, state);
+  if (mode === '--status') console.log(problems.length ? `PROBLEMS:\n${problems.join('\n')}` : 'problems: none');
 }
 
 // realpath: import.meta.url is symlink-resolved, argv[1] is not (e.g. ~/.claude symlinked to a dotfiles repo)

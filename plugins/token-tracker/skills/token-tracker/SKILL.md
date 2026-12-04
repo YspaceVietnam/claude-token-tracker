@@ -35,13 +35,16 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --status`. It prints today's
 - `api-key`: that profile logs in with an API key, so there is no email. This is expected for Console, Bedrock or Vertex logins.
 - `unknown`: no login was found. Show the user the `file` and `why`, ask how they log in to that profile, and do not guess.
 
+The last line is `problems: none` or a `PROBLEMS:` list (a transcript that could not be read, a failed POST). Show every problem to the user; they are also in `~/.claude/token-tracker/track.log`.
+
 The hook re-checks `api-key` and `unknown` on every run. Once the login is fixed, that profile's usage moves to the real email automatically. Rows already sent under `api-key` or `unknown` stay in the Base until the admin deletes them.
 
 ## resend
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --resend` to push every row for today and yesterday again.
 
 ## Notes
-- The account is the email in the profile's `.claude.json` (`oauthAccount.emailAddress`), or `api-key`.
+- The account is `oauthAccount.emailAddress` from `~/.claude.json` for the default profile, or from `<profile>/.claude.json` for a `CLAUDE_CONFIG_DIR` profile. Without it the account is `api-key` or `unknown`.
+- Never patch the plugin's cached scripts to fix detection: an update overwrites them. Report the `status` output to the admin instead.
 - Prices are in `${CLAUDE_PLUGIN_ROOT}/pricing.json` (USD per 1M tokens, API list price). A model missing from it gets `cost_usd: null`.
 - `config.json` holds the personal token. Never print, commit or paste it. `--status` hides it.
 - To stop tracking, uninstall the plugin with `/plugin`. Local data stays in `~/.claude/token-tracker/`.

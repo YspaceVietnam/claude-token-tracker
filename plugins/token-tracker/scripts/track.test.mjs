@@ -75,6 +75,18 @@ test('parseFile: tiny chunks match whole-text parse, partial last line waits, re
   fs.rmSync(dir, { recursive: true });
 });
 
+test('sessionOf and pickAccount: a session pinned by its env email beats a stale profile file', async () => {
+  const { sessionOf, pickAccount } = await import('./track.mjs');
+  const sid = '0f1e460d-c7a3-4712-8007-b5de5f92e6f2';
+  assert.equal(sessionOf(`C--proj/${sid}.jsonl`), sid);
+  assert.equal(sessionOf(`C--proj\\${sid}\\subagents\\agent-a1b2.jsonl`), sid);
+  assert.equal(sessionOf('C--proj/notes.jsonl'), undefined);
+  const stale = () => 'old-cli@x.com';
+  assert.equal(pickAccount({ pinned: 'desktop@x.com', old: { account: 'old-cli@x.com' }, profileAccount: stale }), 'desktop@x.com');
+  assert.equal(pickAccount({ old: { account: 'kept@x.com' }, profileAccount: stale }), 'kept@x.com');
+  assert.equal(pickAccount({ old: { account: 'unknown' }, profileAccount: stale }), 'old-cli@x.com');
+});
+
 test('profiles: default, CLAUDE_CONFIG_DIR and ~/.claude-* with projects; account per profile', async () => {
   const { profiles, accountOf } = await import('./track.mjs');
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');

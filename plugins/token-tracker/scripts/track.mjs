@@ -6,6 +6,7 @@
 //   node track.mjs            run as hook (default)
 //   node track.mjs --status   print today's rows
 //   node track.mjs --resend   forget what was sent, push everything again
+//   node track.mjs --claim <email>   move today's/yesterday's usage credited to <email> to this session's env account
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -150,24 +151,49 @@ export function accountInfo(dir, home = HOME) {
 export const accountOf = (dir, home = HOME) => accountInfo(dir, home).account;
 const UNKNOWN = new Set(['api-key', 'unknown']); // re-detected on every run, so a fixed login re-credits the file
 
+const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i;
+// rel = <project>/<session>.jsonl or <project>/<session>/subagents/<agent>.jsonl
+export const sessionOf = rel => rel.split(/[\\/]/).slice(1).join('/').match(UUID)?.[0];
+
+// The desktop app passes its login only to the running session (CLAUDE_CODE_USER_EMAIL); ~/.claude.json can hold a
+// stale CLI login. So a session's own env email, pinned in state.sessions, beats the profile file for its transcripts.
+export const pickAccount = ({ old, pinned, profileAccount }) =>
+  pinned || (old && !UNKNOWN.has(old.account) ? old.account : profileAccount());
+
+const hookInput = () => { // the Stop hook gets {session_id, ...} on stdin; never block on a terminal
+  if (process.stdin.isTTY) return {};
+  try { return JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return {}; }
+};
+
 async function post(url, token, row) {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify(row), signal: AbortSignal.timeout(POST_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
 
-async function run(mode) {
+async function run(mode, arg) {
   const cfg = readJson(path.join(DATA, 'config.json'), null);
   if (!cfg?.user_id) { log('no config.json, run setup.mjs'); return; }
+  const session = { id: (mode ? {} : hookInput()).session_id || process.env.CLAUDE_CODE_SESSION_ID,
+    email: process.env.CLAUDE_CODE_USER_EMAIL };
+  const claim = mode === '--claim' ? arg : undefined;
+  if (mode === '--claim' && (!claim || !session.email)) {
+    console.log('ERROR: --claim <email> must run inside a Claude session that provides CLAUDE_CODE_USER_EMAIL (desktop app)');
+    return;
+  }
   const tz = cfg.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const pricing = readJson(path.join(SKILL_DIR, 'pricing.json'), {});
   const statePath = path.join(DATA, 'state.json');
   let state = readJson(statePath, { files: {}, sent: {} });
   if (state.v !== STATE_VERSION) state = { v: STATE_VERSION, files: {}, sent: {} }; // old cache lacks hours
   if (mode === '--resend') state.sent = {};
+  const sessions = state.sessions ||= {};
+  if (session.id && session.email) sessions[session.id] = session.email;
 
   const cutoff = Date.now() - WINDOW_MS;
   const files = {};
+  const live = new Set([session.id]);
+  let claimed = 0;
   const problems = []; // shown by --status, so a silent hook failure is visible
   const warn = msg => { problems.push(msg); log(msg); };
   for (const profile of profiles()) {
@@ -179,8 +205,13 @@ async function run(mode) {
       try { st = fs.statSync(p); } catch { continue; }
       if (st.mtimeMs < cutoff) continue;
       const old = state.files[p];
-      // shortcut: a known account is fixed when a file is first seen; a /login switch mid-session credits the old account.
-      const account = old && !UNKNOWN.has(old.account) ? old.account : accountOf(profile);
+      const sid = sessionOf(rel);
+      live.add(sid);
+      // shortcut: without an env email, a known account is fixed when a file is first seen; a /login switch
+      // mid-session credits the old account.
+      const before = pickAccount({ old, pinned: sessions[sid], profileAccount: () => accountOf(profile) });
+      const account = claim && before === claim ? session.email : before;
+      if (account !== before) { claimed++; if (sid) sessions[sid] = account; }
       if (old && old.mtime === st.mtimeMs && old.size === st.size) { files[p] = { ...old, account }; continue; }
       // shortcut: transcripts are append-only, so a grown file is read from the last offset; a rewritten file that
       // grew past the old offset would be mis-parsed. Re-parse whole if Claude Code ever rewrites transcripts in place.
@@ -195,6 +226,8 @@ async function run(mode) {
     }
   }
   state.files = files; // drops transcripts that left the window
+  for (const s of Object.keys(sessions)) if (!live.has(s)) delete sessions[s];
+  if (claim) console.log(`claimed ${claimed} transcript(s) from ${claim} to ${session.email}`);
 
   const keepDates = new Set([localDate(Date.now(), tz), localDate(Date.now() - 86400e3, tz)]);
   const rows = aggregate(files, cfg.user_id, pricing).filter(r => keepDates.has(r.date));
@@ -208,6 +241,7 @@ async function run(mode) {
   if (mode === '--status') {
     const today = rows.filter(r => r.date === localDate(Date.now(), tz));
     console.log(JSON.stringify({ config: { ...cfg, webhook_url: cfg.webhook_url ? '(set)' : '(missing)', token: cfg.token ? '(set)' : '(missing)' },
+      session: { id: session.id || null, account: session.email || '(none: account comes from the profile file)' },
       profiles: profiles().map(d => accountInfo(d)), today }, null, 2));
   }
 
@@ -229,5 +263,5 @@ async function run(mode) {
 // realpath: import.meta.url is symlink-resolved, argv[1] is not (e.g. ~/.claude symlinked to a dotfiles repo)
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } };
 if (process.argv[1] && isMain()) {
-  run(process.argv[2]).catch(e => log(`fatal: ${e.stack || e}`)).finally(() => process.exit(0));
+  run(process.argv[2], process.argv[3]).catch(e => log(`fatal: ${e.stack || e}`)).finally(() => process.exit(0));
 }

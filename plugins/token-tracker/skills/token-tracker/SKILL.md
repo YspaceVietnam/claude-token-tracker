@@ -1,6 +1,6 @@
 ---
 name: token-tracker
-description: Set up and check Claude Code token tracking for this machine. Use for "/token-tracker:token-tracker setup|status|resend", "set up token tracking", "how many tokens did I use today", "resend my token usage".
+description: Set up and check Claude Code token tracking for this machine. Use for "/token-tracker:token-tracker setup|status|resend|claim", "set up token tracking", "how many tokens did I use today", "resend my token usage", "usage is under the wrong account".
 ---
 
 # token-tracker
@@ -31,6 +31,8 @@ If the user has several Claude Code profiles (`CLAUDE_CONFIG_DIR`), the plugin m
 ## status
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --status`. It prints today's rows and the webhook result. Summarise tokens and cost per model and per account for the user.
 
+`session.account` is the account this session reports through `CLAUDE_CODE_USER_EMAIL` (set by the Claude desktop app). When present, this session's usage goes to that email, whatever the profile file says. `(none…)` is normal in the CLI and VS Code.
+
 `profiles` lists every Claude Code profile found, the login file read, the `account` detected and `why`. Explain it to the user:
 - `api-key`: that profile logs in with an API key, so there is no email. This is expected for Console, Bedrock or Vertex logins.
 - `unknown`: no login was found. Show the user the `file` and `why`, ask how they log in to that profile, and do not guess.
@@ -39,11 +41,20 @@ The last line is `problems: none` or a `PROBLEMS:` list (a transcript that could
 
 The hook re-checks `api-key` and `unknown` on every run. Once the login is fixed, that profile's usage moves to the real email automatically. Rows already sent under `api-key` or `unknown` stay in the Base until the admin deletes them.
 
+## claim (wrong account)
+Use this when `session.account` differs from the email in `profiles` and today's rows show usage under that profile email that really belongs to the user's desktop app account. This happens when `~/.claude.json` still holds an old CLI login.
+1. Show the user both emails and what claiming does. It moves **all** of today's and yesterday's usage on this machine that is credited to the old email over to `session.account`, including CLI sessions. It is only right when nobody on this machine really uses the old email.
+2. Only after the user confirms, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --claim <old email>`, then `--status`.
+3. Tell the user that the rows already sent under the old email stay in the Base. The admin must delete them.
+
 ## resend
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --resend` to push every row for today and yesterday again.
 
 ## Notes
-- The account is `oauthAccount.emailAddress` from `~/.claude.json` for the default profile, or from `<profile>/.claude.json` for a `CLAUDE_CONFIG_DIR` profile. Without it the account is `api-key` or `unknown`.
+- The account is chosen in this order:
+  1. The session's own `CLAUDE_CODE_USER_EMAIL`. The desktop app sets it, and it is remembered per session.
+  2. `oauthAccount.emailAddress` from `~/.claude.json` for the default profile, or from `<profile>/.claude.json` for a `CLAUDE_CONFIG_DIR` profile.
+  3. Otherwise `api-key` or `unknown`.
 - Never patch the plugin's cached scripts to fix detection: an update overwrites them. Report the `status` output to the admin instead.
 - Prices are in `${CLAUDE_PLUGIN_ROOT}/pricing.json` (USD per 1M tokens, API list price). A model missing from it gets `cost_usd: null`.
 - `config.json` holds the personal token. Never print, commit or paste it. `--status` hides it.

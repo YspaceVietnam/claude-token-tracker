@@ -194,6 +194,8 @@ async function run(mode) {
   writeJson(statePath, state);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath: import.meta.url is symlink-resolved, argv[1] is not (e.g. ~/.claude symlinked to a dotfiles repo)
+const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } };
+if (process.argv[1] && isMain()) {
   run(process.argv[2]).catch(e => log(`fatal: ${e.stack || e}`)).finally(() => process.exit(0));
 }

@@ -4,7 +4,9 @@ Claude Code plugin that tracks how many tokens each person uses: per user, Claud
 
 ## Install
 
-Requires [Node.js](https://nodejs.org) 20 or newer (`node --version`).
+Requires [Node.js](https://nodejs.org) 20 or newer (`node --version`). Works on Windows, macOS and Linux.
+
+macOS: Claude Code's native installer does not include Node, so install it (`brew install node`, or the nodejs.org installer). If Node comes from nvm and nothing gets tracked when Claude is opened outside Terminal, that app may not see nvm's `node`: install Node with Homebrew or the nodejs.org installer as well.
 
 In Claude Code:
 

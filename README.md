@@ -44,7 +44,7 @@ Then go to `/plugin` → Installed → token-tracker → Update, and run `/reloa
 | In Claude Code | Does |
 |---|---|
 | `/token-tracker:token-tracker status` | Today's usage per model and the last webhook result |
-| `/token-tracker:token-tracker resend` | Push today and yesterday again |
+| `/token-tracker:token-tracker resend` | Push today and yesterday again. `resend 5` pushes the last 5 days (max 7), to fill days the hook missed |
 
 Local files are in `~/.claude/token-tracker/`:
 - `config.json` holds your token. Keep it private.
@@ -72,7 +72,7 @@ One row per `user_id | account | date | model` with the **running total for that
 ## Limits
 
 - Only Claude Code is counted, because the hook reads local transcripts. claude.ai web and desktop chat are not.
-- Only today and yesterday are refreshed.
+- The hook refreshes only today and yesterday. Older missed days can be pushed with `resend <days>`, up to 7 days back.
 - If you switch account with `/login` in the middle of a session, that session's tokens stay with the account it started on.
 - Haiku 5.5 prompts over 100K tokens are priced at the base rate, so their cost is understated.
 

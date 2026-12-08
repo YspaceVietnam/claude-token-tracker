@@ -50,6 +50,8 @@ Use this when `session.account` differs from the email in `profiles` and today's
 ## resend
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --resend` to push every row for today and yesterday again.
 
+If the hook missed older days (it was failing, or Claude was used before setup), add a day count: `--resend 5` pushes the last 5 days. The maximum is 7, because the server rejects older dates. Rows already in the Base are overwritten, never double counted.
+
 ## Notes
 - The account is chosen in this order:
   1. The session's own `CLAUDE_CODE_USER_EMAIL`. The desktop app sets it, and it is remembered per session.

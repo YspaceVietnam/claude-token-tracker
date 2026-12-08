@@ -5,7 +5,7 @@
 //
 //   node track.mjs            run as hook (default)
 //   node track.mjs --status   print today's rows
-//   node track.mjs --resend   forget what was sent, push everything again
+//   node track.mjs --resend [days]   forget what was sent, push the last <days> days again (default 2, max 7)
 //   node track.mjs --claim <email>   move today's/yesterday's usage credited to <email> to this session's env account
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 const HOME = os.homedir();
 const DATA = path.join(HOME, '.claude', 'token-tracker'); // shared by every profile, so no profile double counts
 const SKILL_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const WINDOW_MS = 2 * 86400e3; // today + yesterday are kept fresh
+const DAYS = 2; // the hook keeps today + yesterday fresh
+const MAX_RESEND_DAYS = 7; // the server's validate.js accepts dates up to 7 days back
 const POST_TIMEOUT_MS = 5000;
 
 export const localDate = (iso, tz) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz });
@@ -187,10 +188,12 @@ async function run(mode, arg) {
   let state = readJson(statePath, { files: {}, sent: {} });
   if (state.v !== STATE_VERSION) state = { v: STATE_VERSION, files: {}, sent: {} }; // old cache lacks hours
   if (mode === '--resend') state.sent = {};
+  // --resend N backfills days the hook missed (e.g. while it was crashing)
+  const days = mode === '--resend' ? Math.min(Math.max(parseInt(arg, 10) || DAYS, DAYS), MAX_RESEND_DAYS) : DAYS;
   const sessions = state.sessions ||= {};
   if (session.id && session.email) sessions[session.id] = session.email;
 
-  const cutoff = Date.now() - WINDOW_MS;
+  const cutoff = Date.now() - days * 86400e3;
   const files = {};
   const live = new Set([session.id]);
   let claimed = 0;
@@ -229,7 +232,7 @@ async function run(mode, arg) {
   for (const s of Object.keys(sessions)) if (!live.has(s)) delete sessions[s];
   if (claim) console.log(`claimed ${claimed} transcript(s) from ${claim} to ${session.email}`);
 
-  const keepDates = new Set([localDate(Date.now(), tz), localDate(Date.now() - 86400e3, tz)]);
+  const keepDates = new Set(Array.from({ length: days }, (_, i) => localDate(Date.now() - i * 86400e3, tz)));
   const rows = aggregate(files, cfg.user_id, pricing).filter(r => keepDates.has(r.date));
   const now = new Date().toISOString();
 

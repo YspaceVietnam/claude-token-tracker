@@ -39,6 +39,8 @@ Setup ends with a first sync. `webhook: sent N/N changed rows` means it works. R
 
 Then go to `/plugin` → Installed → token-tracker → Update, and run `/reload-plugins`. To get updates without asking, enable auto-update for the marketplace under `/plugin` → Marketplaces.
 
+If the menu shows no Update, or you only have the desktop app (no `claude` command), run `/token-tracker:token-tracker update`. Claude then updates the plugin with the Claude Code binary bundled in the app. Versions up to `9e6dfbf` do not have this command yet. For those, ask Claude to run `plugin marketplace update yspace-tools` and `plugin update token-tracker@yspace-tools` with the binary in `CLAUDE_CODE_EXECPATH`.
+
 ## Day to day
 
 | In Claude Code | Does |

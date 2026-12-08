@@ -106,6 +106,9 @@ test('profiles: default, CLAUDE_CONFIG_DIR and ~/.claude-* with projects; accoun
   // macOS: ~/.claude/.claude.json exists without a login; the default profile still reads ~/.claude.json
   fs.writeFileSync(path.join(home, '.claude', '.claude.json'), JSON.stringify({ theme: 'dark' }));
   assert.equal(accountOf(path.join(home, '.claude'), home), 'default@x.com');
+  // Windows (NguyenNT2): ~/.claude/.claude.json holds settings and even an API key, the email is in ~/.claude.json
+  fs.writeFileSync(path.join(home, '.claude', '.claude.json'), JSON.stringify({ userID: 'u', machineID: 'm', pluginUsage: {}, primaryApiKey: 'sk-x' }));
+  assert.equal(accountOf(path.join(home, '.claude'), home), 'default@x.com');
   // a CLAUDE_CONFIG_DIR profile never borrows the default login
   assert.equal(accountOf(path.join(home, 'elsewhere'), home), 'unknown');
   fs.rmSync(home, { recursive: true });

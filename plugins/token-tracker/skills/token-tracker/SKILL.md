@@ -1,6 +1,6 @@
 ---
 name: token-tracker
-description: Set up and check Claude Code token tracking for this machine. Use for "/token-tracker:token-tracker setup|status|resend|claim", "set up token tracking", "how many tokens did I use today", "resend my token usage", "usage is under the wrong account".
+description: Set up and check Claude Code token tracking for this machine. Use for "/token-tracker:token-tracker setup|status|update|resend|claim", "update token tracker", "set up token tracking", "how many tokens did I use today", "resend my token usage", "usage is under the wrong account".
 ---
 
 # token-tracker
@@ -46,6 +46,14 @@ Use this when `session.account` differs from the email in `profiles` and today's
 1. Show the user both emails and what claiming does. It moves **all** of today's and yesterday's usage on this machine that is credited to the old email over to `session.account`, including CLI sessions. It is only right when nobody on this machine really uses the old email.
 2. Only after the user confirms, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --claim <old email>`, then `--status`.
 3. Tell the user that the rows already sent under the old email stay in the Base. The admin must delete them.
+
+## update
+Update this plugin to the latest version. The `claude` command may not be on PATH, for example with only the desktop app installed. So run the Claude Code binary of this session, `$CLAUDE_CODE_EXECPATH`, written in the active shell's syntax (PowerShell: `& $env:CLAUDE_CODE_EXECPATH …`):
+1. `"$CLAUDE_CODE_EXECPATH" plugin marketplace update yspace-tools`
+2. `"$CLAUDE_CODE_EXECPATH" plugin update token-tracker@yspace-tools`
+3. `"$CLAUDE_CODE_EXECPATH" plugin list`, then tell the user the token-tracker version.
+
+If `CLAUDE_CODE_EXECPATH` is empty, use `claude` instead. If neither exists, tell the user to update from `/plugin` and do not install the CLI. Afterwards the user runs `/reload-plugins` or opens a new session. `config.json` is kept.
 
 ## resend
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/track.mjs" --resend` to push every row for today and yesterday again.
